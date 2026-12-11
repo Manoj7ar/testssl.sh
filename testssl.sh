@@ -1863,7 +1863,7 @@ filter_input() {
      sed -e 's/#.*$//' -e '/^$/d' <<< "$1" | tr -d '\n' | tr -d '\t' | tr -d '\r'
 }
 
-# Dl any URL (arg1) via HTTP 1.1 GET from port 80 or 443 (curl/wget). arg2: file to store http body.
+# Download a URL (arg1) via GET using curl/wget, or HTTP/1.0 over a socket. arg2: file to store HTTP body.
 # Proxy is not honored yet (see cmd line switches) -- except when using curl or wget.
 # The PROXY environment variable is used when specified
 # Currently this is being used by check_revocation_crl() only.
@@ -1871,6 +1871,8 @@ filter_input() {
 http_get() {
      local proto="" foo=""
      local node="" query=""
+     local host="" port=80
+     local authority_regex='^(\[([^]]+)\]|([^:]+))(:([0-9]{1,5}))?$'
      local dl="$2"
      local useragent="$UA_STD"
      local jsonID="http_get"
@@ -1922,8 +1924,11 @@ http_get() {
                     printf -- "%b" "GET $proto://$node/$query HTTP/1.0\r\nUser-Agent: $useragent\r\nHost: $node\r\nAccept: */*\r\n\r\n" >&33
                fi
           else
-               IFS=/ read -r proto foo node query <<< "$1"
-               exec 33<>/dev/tcp/"$node"/80
+               [[ "$node" =~ $authority_regex ]] || return 1
+               host="${BASH_REMATCH[2]:-${BASH_REMATCH[3]}}"
+               port="${BASH_REMATCH[5]:-$port}"
+               (( 10#$port > 0 && 10#$port <= 65535 )) || return 1
+               exec 33<>/dev/tcp/"$host"/"$port" || return 1
                printf -- "%b" "GET /$query HTTP/1.0\r\nUser-Agent: $useragent\r\nHost: $node\r\nAccept: */*\r\n\r\n" >&33
           fi
           # Strip HTTP header. When in Debug Mode we leave the raw data in place
